@@ -5,15 +5,15 @@
 namespace SocketLoader {
 
     struct Paths {
-        std::string gameDir;
-        std::string addonDir;  // <game>\addons\PCBS2.SocketLoader
-        std::string logFile;  // addonDir + PCBS2.SocketLoader.log
-        std::string configFile;  // addonDir + PCBS2.SocketLoader.ini
-        std::string socketsFile;  // addonDir + sockets.ini
+        std::wstring gameDir;      // folder of the game exe
+        std::wstring addonDir;     // folder of this DLL, anywhere below addons
+        std::wstring logFile;
+        std::wstring configFile;
+        std::wstring socketsFile;  // pre-1.0.2 socket list, migrated into configFile
 
-        static Paths FromGameDir(const char* gameDir);
+        static Paths FromModule();
     };
 
-    bool EnsureDirectory(const std::string& dir);
+    std::string ToUtf8(const std::wstring& s);
 
 }

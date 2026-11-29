@@ -1,26 +1,13 @@
 #pragma once
 
-#include "Il2CppApi.h"
-#include "SocketResolver.h"
 #include "Config.h"
+#include "SocketResolver.h"
 
 namespace SocketLoader {
 
-    class Logger;
+    // Registers the custom sockets by replacing CpuSocketExt.s_names/s_used with
+    // longer copies. Restores the originals if anything fails.
+    bool PatchSocketTables(const Il2CppApi& api, const SocketTargets& targets,
+        const std::vector<SocketEntry>& sockets, Logger& log);
 
-    // registers custom sockets by extending CpuSocketExt.s_names/s_used - no hooks
-    class SocketPatcher {
-    public:
-        bool Poll(const Il2CppApi& api, const SocketTargetHandles& targets,
-            const std::vector<SocketEntry>& sockets, Logger& log);
-
-        bool IsDone() const { return m_done; }
-        bool Finished() const { return m_done || m_disabled; }
-
-    private:
-        bool m_done = false;
-        bool m_disabled = false;
-        bool m_loggedWaiting = false;
-        int  m_pollCount = 0;
-    };
 }

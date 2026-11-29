@@ -1,29 +1,32 @@
 #include <windows.h>
 
+#include "xpl_api.h"
 #include "Addon.h"
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID reserved) {
-    if (reason == DLL_PROCESS_ATTACH)
-        DisableThreadLibraryCalls(hModule);
-    return TRUE;
-}
+// No DllMain on purpose: the CRT supplies a default one. DisableThreadLibraryCalls
+// is not allowed with the static CRT, which needs the thread notifications.
 
-extern "C" __declspec(dllexport) const char* XPL_GetName() {
+// RTTI is off and type_info::name() is never called, so the CRT's cleanup has
+// nothing to free; its own version would pull in the C++ name undecorator.
+extern "C" void __cdecl __std_type_info_destroy_list(void*) {}
+
+XPL_EXPORT const char* XPL_GetName() {
     return SocketLoader::Addon::Name();
 }
 
-extern "C" __declspec(dllexport) const char* XPL_GetVersion() {
+XPL_EXPORT const char* XPL_GetVersion() {
     return SocketLoader::Addon::Version();
 }
 
-extern "C" __declspec(dllexport) bool XPL_Initialize(const char* gameDir) {
-    return SocketLoader::Addon::Get().Initialize(gameDir);
+// gameDir is ANSI; the addon takes all paths from its own DLL location instead.
+XPL_EXPORT bool XPL_Initialize(const char* /*gameDir*/) {
+    return SocketLoader::Addon::Get().Initialize();
 }
 
-extern "C" __declspec(dllexport) void XPL_Tick() {
+XPL_EXPORT void XPL_Tick() {
     SocketLoader::Addon::Get().Tick();
 }
 
-extern "C" __declspec(dllexport) void XPL_Shutdown() {
+XPL_EXPORT void XPL_Shutdown() {
     SocketLoader::Addon::Get().Shutdown();
 }

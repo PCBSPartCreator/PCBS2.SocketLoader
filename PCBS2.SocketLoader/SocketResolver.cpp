@@ -1,361 +1,141 @@
 #include "SocketResolver.h"
 #include "Log.h"
 
-#include <string>
 #include <cstring>
 
 namespace SocketLoader {
 
     namespace {
 
-        void* FindImage(const Il2CppApi& api, const char* imageName, Logger& log) {
+        const char kImageName[] = "Assembly-CSharp.dll";
+
+        void* FindImage(const Il2CppApi& api) {
             void* domain = api.domain_get();
-            if (!domain) {
-                log.Error("Resolve: il2cpp_domain_get returned null");
+            if (!domain)
                 return nullptr;
-            }
 
             size_t count = 0;
             void** assemblies = api.domain_get_assemblies(domain, &count);
-            if (!assemblies) {
-                log.Error("Resolve: no assemblies returned");
+            if (!assemblies)
                 return nullptr;
-            }
 
             for (size_t i = 0; i < count; ++i) {
-                if (!assemblies[i])
-                    continue;
-                void* img = api.assembly_get_image(assemblies[i]);
-                if (!img)
-                    continue;
-                const char* nm = api.image_get_name(img);
-                if (nm && std::strcmp(nm, imageName) == 0)
-                    return img;
+                void* image = assemblies[i] ? api.assembly_get_image(assemblies[i]) : nullptr;
+                const char* name = image ? api.image_get_name(image) : nullptr;
+                if (name && std::strcmp(name, kImageName) == 0)
+                    return image;
             }
             return nullptr;
         }
 
-        void LogHandle(Logger& log, bool logSteps, const std::string& what, void* handle) {
-            if (handle) {
-                if (logSteps)
-                    log.Info("Resolve: " + what + " ok");
-            }
-            else {
-                log.Error("Resolve: not found: " + what);
-            }
+        void* FindClass(const Il2CppApi& api, void* image, const char* name, Logger& log) {
+            void* klass = api.class_from_name(image, "", name);
+            if (!klass)
+                log.Logf("[-] Class not found: %s", name);
+            return klass;
         }
 
-        void ResolveFieldOffset(
-            const Il2CppApi& api,
-            Logger& log,
-            bool logSteps,
-            void* klass,
-            const char* className,
-            const char* fieldName,
-            int& outOffset)
+        // A missing class was already reported by FindClass.
+        void* FindField(const Il2CppApi& api, void* klass, const char* className,
+            const char* fieldName, Logger& log)
         {
-            if (!klass) {
-                log.Error(std::string("Resolve: class not found: ") + className);
-                return;
-            }
+            if (!klass)
+                return nullptr;
 
-            if (logSteps)
-                log.Info(std::string("Resolve: class ") + className + " ok");
+            void* field = api.class_get_field_from_name(klass, fieldName);
+            if (!field)
+                log.Logf("[-] Field not found: %s.%s", className, fieldName);
+            return field;
+        }
 
-            void* field = api.class_get_field_from_name(
-                klass,
-                fieldName);
+        int FieldOffset(const Il2CppApi& api, void* klass, const char* className,
+            const char* fieldName, Logger& log)
+        {
+            void* field = FindField(api, klass, className, fieldName, log);
+            if (!field)
+                return -1;
 
-            if (!field) {
-                log.Error(
-                    std::string("Resolve: field not found: ") +
-                    className + "." + fieldName);
-                return;
-            }
-
-            outOffset = api.field_get_offset(field);
-
-            if (logSteps) {
-                log.Info(
-                    std::string("Resolve: ") +
-                    className + "." + fieldName +
-                    " offset=" +
-                    std::to_string(outOffset));
-            }
+            const int offset = api.field_get_offset(field);
+            log.Debugf("[*] %s.%s at offset 0x%X", className, fieldName, offset);
+            return offset;
         }
 
     }
 
-    void SocketResolver::LogPlannedTargets(Logger& log) const {
-        log.Info("SocketResolver: planned targets (no read performed yet)");
-        log.Info(std::string("  image  = ") + SocketTargets::kImageName);
+    bool ResolveSocketTargets(const Il2CppApi& api, SocketTargets& t, Logger& log) {
+        t = SocketTargets();
 
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kCpuSocketExtClass +
-            "  fields=" +
-            SocketTargets::kSocketNamesField + "," +
-            SocketTargets::kSocketUsedField);
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kCpuPartClass +
-            "  field=" +
-            SocketTargets::kSocketFieldOnPart);
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kMbPartClass +
-            "  field=" +
-            SocketTargets::kSocketFieldOnPart);
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kPartsDatabaseClass +
-            "  field=" +
-            SocketTargets::kPartsDatabaseInstanceField +
-            "  method=" +
-            SocketTargets::kGetPartsMethod + "(0)");
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kPartDescClass +
-            "  field=" +
-            SocketTargets::kPartTypeField);
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kCoolerPartClass +
-            "  field=" +
-            SocketTargets::kSocketRequirementField);
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kCpuBlockPartClass +
-            "  field=" +
-            SocketTargets::kSocketRequirementField);
-
-        log.Info(
-            std::string("  class  = ") +
-            SocketTargets::kSocketRequirementClass +
-            "  field=" +
-            SocketTargets::kSocketRequirementField);
-    }
-
-    bool SocketResolver::Resolve(const Il2CppApi& api, Logger& log, bool logSteps) {
-        m_handles = SocketTargetHandles();
-
-        m_handles.image = FindImage(
-            api,
-            SocketTargets::kImageName,
-            log);
-
-        if (!m_handles.image) {
-            log.Error(
-                std::string("Resolve: image not found: ") +
-                SocketTargets::kImageName);
+        t.image = FindImage(api);
+        if (!t.image) {
+            log.Logf("[-] Image not found: %s", kImageName);
             return false;
         }
 
-        if (logSteps) {
-            log.Info(
-                std::string("Resolve: image ") +
-                SocketTargets::kImageName +
-                " ok");
+        t.cpuSocketExtClass = FindClass(api, t.image, "CpuSocketExt", log);
+        t.namesField = FindField(api, t.cpuSocketExtClass, "CpuSocketExt", "s_names", log);
+        t.usedField = FindField(api, t.cpuSocketExtClass, "CpuSocketExt", "s_used", log);
+        t.tables = t.namesField && t.usedField;
+        if (!t.tables) {
+            log.Log("[-] Socket tables not found");
+            return false;
         }
 
-        void* cpuSocketExtClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kCpuSocketExtClass);
+        t.cpuClass = FindClass(api, t.image, "PartDescCPU", log);
+        t.cpuSocketOffset = FieldOffset(api, t.cpuClass, "PartDescCPU", "m_socket", log);
+        t.mbClass = FindClass(api, t.image, "PartDescMotherboard", log);
+        t.mbSocketOffset = FieldOffset(api, t.mbClass, "PartDescMotherboard", "m_socket", log);
+        t.parts = t.cpuSocketOffset >= 0 && t.mbSocketOffset >= 0;
 
-        if (cpuSocketExtClass) {
-            if (logSteps)
-                log.Info(std::string("Resolve: class ") + SocketTargets::kCpuSocketExtClass + " ok");
-
-            m_handles.sNamesField = api.class_get_field_from_name(
-                cpuSocketExtClass,
-                SocketTargets::kSocketNamesField);
-
-            m_handles.sUsedField = api.class_get_field_from_name(
-                cpuSocketExtClass,
-                SocketTargets::kSocketUsedField);
-
-            LogHandle(
-                log,
-                logSteps,
-                std::string(SocketTargets::kCpuSocketExtClass) + "." +
-                SocketTargets::kSocketNamesField,
-                m_handles.sNamesField);
-
-            LogHandle(
-                log,
-                logSteps,
-                std::string(SocketTargets::kCpuSocketExtClass) + "." +
-                SocketTargets::kSocketUsedField,
-                m_handles.sUsedField);
-        }
-        else {
-            log.Error(std::string("Resolve: class not found: ") + SocketTargets::kCpuSocketExtClass);
+        void* dbClass = FindClass(api, t.image, "PartsDatabase", log);
+        t.partsDbInstanceField = FindField(api, dbClass, "PartsDatabase", "s_instance", log);
+        if (dbClass) {
+            t.getPartsMethod = api.class_get_method_from_name(dbClass, "GetParts", 0);
+            if (!t.getPartsMethod)
+                log.Log("[-] Method not found: PartsDatabase.GetParts");
         }
 
-        m_handles.cpuPartClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kCpuPartClass);
+        void* partDescClass = FindClass(api, t.image, "PartDesc", log);
+        t.partTypeOffset = FieldOffset(api, partDescClass, "PartDesc", "m_type", log);
+        t.coolerClass = FindClass(api, t.image, "PartDescCooler", log);
+        t.coolerRequirementOffset = FieldOffset(api, t.coolerClass, "PartDescCooler", "m_socket", log);
+        t.cpuBlockClass = FindClass(api, t.image, "PartDescCPUBlock", log);
+        t.cpuBlockRequirementOffset = FieldOffset(api, t.cpuBlockClass, "PartDescCPUBlock", "m_socket", log);
+        t.requirementClass = FindClass(api, t.image, "SocketRequirement", log);
+        t.requirementListOffset = FieldOffset(api, t.requirementClass, "SocketRequirement", "m_socket", log);
 
-        ResolveFieldOffset(
-            api,
-            log,
-            logSteps,
-            m_handles.cpuPartClass,
-            SocketTargets::kCpuPartClass,
-            SocketTargets::kSocketFieldOnPart,
-            m_handles.cpuSocketOffset);
+        t.coolers =
+            t.partsDbInstanceField && t.getPartsMethod &&
+            t.partTypeOffset >= 0 &&
+            t.coolerRequirementOffset >= 0 &&
+            t.cpuBlockRequirementOffset >= 0 &&
+            t.requirementListOffset >= 0;
 
-        m_handles.mbPartClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kMbPartClass);
+        if (!t.parts)
+            log.Log("[!] CPU/motherboard targets incomplete; the shop filter keeps stock names");
+        if (!t.coolers)
+            log.Log("[!] Cooler targets incomplete; cooler compatibility unavailable");
 
-        ResolveFieldOffset(
-            api,
-            log,
-            logSteps,
-            m_handles.mbPartClass,
-            SocketTargets::kMbPartClass,
-            SocketTargets::kSocketFieldOnPart,
-            m_handles.mbSocketOffset);
+        return true;
+    }
 
-        void* partsDatabaseClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kPartsDatabaseClass);
+    bool ReadSocketTables(const Il2CppApi& api, const SocketTargets& targets, SocketTables& out) {
+        out = SocketTables();
 
-        if (partsDatabaseClass) {
-            if (logSteps) {
-                log.Info(
-                    std::string("Resolve: class ") +
-                    SocketTargets::kPartsDatabaseClass + " ok");
-            }
+        void* names = api.GetStatic(targets.namesField);
+        void* used = api.GetStatic(targets.usedField);
+        if (!names || !used)
+            return false;
 
-            m_handles.partsDatabaseInstanceField =
-                api.class_get_field_from_name(
-                    partsDatabaseClass,
-                    SocketTargets::kPartsDatabaseInstanceField);
+        const uintptr_t namesLength = api.array_length(names);
+        const uintptr_t usedLength = api.array_length(used);
+        if (!Il2CppLayout::ArrayLayoutMatches(names, namesLength) ||
+            !Il2CppLayout::ArrayLayoutMatches(used, usedLength))
+            return false;
 
-            m_handles.getPartsMethod =
-                api.class_get_method_from_name(
-                    partsDatabaseClass,
-                    SocketTargets::kGetPartsMethod,
-                    0);
-
-            LogHandle(
-                log,
-                logSteps,
-                std::string(SocketTargets::kPartsDatabaseClass) + "." +
-                SocketTargets::kPartsDatabaseInstanceField,
-                m_handles.partsDatabaseInstanceField);
-
-            LogHandle(
-                log,
-                logSteps,
-                std::string(SocketTargets::kPartsDatabaseClass) + "." +
-                SocketTargets::kGetPartsMethod + "(0)",
-                m_handles.getPartsMethod);
-        }
-        else {
-            log.Error(
-                std::string("Resolve: class not found: ") +
-                SocketTargets::kPartsDatabaseClass);
-        }
-
-        void* partDescClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kPartDescClass);
-
-        ResolveFieldOffset(
-            api,
-            log,
-            logSteps,
-            partDescClass,
-            SocketTargets::kPartDescClass,
-            SocketTargets::kPartTypeField,
-            m_handles.partTypeOffset);
-
-        m_handles.coolerPartClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kCoolerPartClass);
-
-        ResolveFieldOffset(
-            api,
-            log,
-            logSteps,
-            m_handles.coolerPartClass,
-            SocketTargets::kCoolerPartClass,
-            SocketTargets::kSocketRequirementField,
-            m_handles.coolerSocketRequirementOffset);
-
-        m_handles.cpuBlockPartClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kCpuBlockPartClass);
-
-        ResolveFieldOffset(
-            api,
-            log,
-            logSteps,
-            m_handles.cpuBlockPartClass,
-            SocketTargets::kCpuBlockPartClass,
-            SocketTargets::kSocketRequirementField,
-            m_handles.cpuBlockSocketRequirementOffset);
-
-        m_handles.socketRequirementClass = api.class_from_name(
-            m_handles.image,
-            "",
-            SocketTargets::kSocketRequirementClass);
-
-        ResolveFieldOffset(
-            api,
-            log,
-            logSteps,
-            m_handles.socketRequirementClass,
-            SocketTargets::kSocketRequirementClass,
-            SocketTargets::kSocketRequirementField,
-            m_handles.socketRequirementListOffset);
-
-        m_handles.resolved = (
-            m_handles.sNamesField != nullptr &&
-            m_handles.sUsedField != nullptr);
-
-        m_handles.coolerCompatibilityResolved = (
-            m_handles.partsDatabaseInstanceField != nullptr &&
-            m_handles.getPartsMethod != nullptr &&
-            m_handles.coolerPartClass != nullptr &&
-            m_handles.cpuBlockPartClass != nullptr &&
-            m_handles.socketRequirementClass != nullptr &&
-            m_handles.partTypeOffset >= 0 &&
-            m_handles.coolerSocketRequirementOffset >= 0 &&
-            m_handles.cpuBlockSocketRequirementOffset >= 0 &&
-            m_handles.socketRequirementListOffset >= 0);
-
-        if (m_handles.resolved)
-            log.Info("Resolve: socket targets resolved");
-        else
-            log.Warn("Resolve: core socket targets missing");
-
-        if (m_handles.coolerCompatibilityResolved) {
-            log.Info("Resolve: cooler compatibility targets resolved");
-        }
-        else {
-            log.Warn(
-                "Resolve: cooler compatibility targets missing; "
-                "cooler patch will be unavailable");
-        }
-
-        return m_handles.resolved;
+        out.names = Il2CppLayout::ArrayData<void*>(names);
+        out.used = Il2CppLayout::ArrayData<uint8_t>(used);
+        out.count = namesLength < usedLength ? namesLength : usedLength;
+        return out.count > 0;
     }
 
 }

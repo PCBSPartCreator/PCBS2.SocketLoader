@@ -1,0 +1,33 @@
+#pragma code_page(65001)
+#include <winver.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION    SL_VERSION_MAJOR, SL_VERSION_MINOR, SL_VERSION_PATCH, 0
+PRODUCTVERSION SL_VERSION_MAJOR, SL_VERSION_MINOR, SL_VERSION_PATCH, 0
+FILEFLAGSMASK  0x3fL
+FILEFLAGS      0x0L
+FILEOS         VOS_NT_WINDOWS32
+FILETYPE       VFT_DLL
+FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904b0"
+		BEGIN
+			VALUE "CompanyName", "anonymus637"
+			VALUE "FileDescription", "Custom CPU and motherboard socket loader for PC Building Simulator 2."
+			VALUE "FileVersion", SL_VERSION_FULL_STR
+			VALUE "InternalName", "PCBS2.SocketLoader"
+			VALUE "LegalCopyright", "Copyright © 2026 by anonymus637"
+			VALUE "OriginalFilename", "PCBS2.SocketLoader.dll"
+			VALUE "ProductName", "PCBS2.SocketLoader - Custom Socket Loader"
+			VALUE "ProductVersion", SL_VERSION_FULL_STR
+		END
+	END
+
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0409, 1200
+	END
+END

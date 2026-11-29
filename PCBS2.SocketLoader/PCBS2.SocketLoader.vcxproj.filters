@@ -1,0 +1,113 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Core">
+      <UniqueIdentifier>{85644090-3f1c-56d7-8803-dfec8c80e9e1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Config">
+      <UniqueIdentifier>{11eed21e-7cc0-51df-a9a0-e8e905a98f46}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="IL2CPP">
+      <UniqueIdentifier>{c9596f6b-d148-5919-a9e1-57f0c570ed38}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Features">
+      <UniqueIdentifier>{9729aedb-2e63-5251-b66d-c0e8a4cc98cb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="XPL">
+      <UniqueIdentifier>{07b3bd88-0da9-5a5b-a64d-61ac60bb03b2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resources">
+      <UniqueIdentifier>{f3c8cf06-9111-500a-a3b5-deae142ad021}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Addon.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="version.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Config.h">
+      <Filter>Config</Filter>
+    </ClInclude>
+    <ClInclude Include="Ini.h">
+      <Filter>Config</Filter>
+    </ClInclude>
+    <ClInclude Include="Paths.h">
+      <Filter>Config</Filter>
+    </ClInclude>
+    <ClInclude Include="Log.h">
+      <Filter>Config</Filter>
+    </ClInclude>
+    <ClInclude Include="Il2CppApi.h">
+      <Filter>IL2CPP</Filter>
+    </ClInclude>
+    <ClInclude Include="SocketResolver.h">
+      <Filter>IL2CPP</Filter>
+    </ClInclude>
+    <ClInclude Include="SocketPatcher.h">
+      <Filter>Features</Filter>
+    </ClInclude>
+    <ClInclude Include="CoolerPatcher.h">
+      <Filter>Features</Filter>
+    </ClInclude>
+    <ClInclude Include="FilterHook.h">
+      <Filter>Features</Filter>
+    </ClInclude>
+    <ClInclude Include="FilterProbe.h">
+      <Filter>Features</Filter>
+    </ClInclude>
+    <ClInclude Include="HookManager.h">
+      <Filter>XPL</Filter>
+    </ClInclude>
+    <ClInclude Include="xpl_api.h">
+      <Filter>XPL</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="dllmain.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Addon.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Config.cpp">
+      <Filter>Config</Filter>
+    </ClCompile>
+    <ClCompile Include="Ini.cpp">
+      <Filter>Config</Filter>
+    </ClCompile>
+    <ClCompile Include="Paths.cpp">
+      <Filter>Config</Filter>
+    </ClCompile>
+    <ClCompile Include="Il2CppApi.cpp">
+      <Filter>IL2CPP</Filter>
+    </ClCompile>
+    <ClCompile Include="SocketResolver.cpp">
+      <Filter>IL2CPP</Filter>
+    </ClCompile>
+    <ClCompile Include="SocketPatcher.cpp">
+      <Filter>Features</Filter>
+    </ClCompile>
+    <ClCompile Include="CoolerPatcher.cpp">
+      <Filter>Features</Filter>
+    </ClCompile>
+    <ClCompile Include="FilterHook.cpp">
+      <Filter>Features</Filter>
+    </ClCompile>
+    <ClCompile Include="FilterProbe.cpp">
+      <Filter>Features</Filter>
+    </ClCompile>
+    <ClCompile Include="HookManager.cpp">
+      <Filter>XPL</Filter>
+    </ClCompile>
+    <ClCompile Include="Log.cpp">
+      <Filter>Config</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="version.rc">
+      <Filter>Resources</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+</Project>

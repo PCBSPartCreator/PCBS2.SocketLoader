@@ -1,108 +1,128 @@
 #include "Ini.h"
 
 #include <windows.h>
-#include <cctype>
 
 namespace SocketLoader {
 
-    std::string IniTrim(const std::string& s) {
-        const char* ws = " \t\r\n";
-        size_t a = s.find_first_not_of(ws);
-        if (a == std::string::npos)
-            return "";
-        size_t b = s.find_last_not_of(ws);
-        return s.substr(a, b - a + 1);
+    namespace {
+
+        char Lower(char c) {
+            return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
+        }
+
+        bool ReadWholeFile(const std::wstring& path, std::string& data) {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return false;
+
+            char buf[4096];
+            DWORD read = 0;
+            while (ReadFile(file, buf, sizeof(buf), &read, nullptr) && read > 0)
+                data.append(buf, read);
+            CloseHandle(file);
+            return true;
+        }
+
+        // "value   ; note" -> "value". A ';' without whitespace in front stays part of the value.
+        std::string StripInlineComment(const std::string& value) {
+            for (size_t i = 1; i < value.size(); ++i) {
+                if (value[i] == ';' && (value[i - 1] == ' ' || value[i - 1] == '\t'))
+                    return value.substr(0, i);
+            }
+            return value;
+        }
+
+        void SetValue(IniSection& section, const std::string& key, const std::string& value) {
+            for (auto& kv : section.values) {
+                if (IniEquals(kv.first, key.c_str())) {
+                    kv.second = value;
+                    return;
+                }
+            }
+            section.values.emplace_back(key, value);
+        }
+
     }
 
-    bool IniEquals(const std::string& a, const std::string& b) {
-        if (a.size() != b.size())
-            return false;
-        for (size_t i = 0; i < a.size(); ++i) {
-            if (std::tolower((unsigned char)a[i]) != std::tolower((unsigned char)b[i]))
+    std::string IniSection::Get(const char* key) const {
+        for (const auto& kv : values) {
+            if (IniEquals(kv.first, key))
+                return kv.second;
+        }
+        return std::string();
+    }
+
+    std::string IniTrim(const std::string& s) {
+        const char* ws = " \t\r\n";
+        const size_t a = s.find_first_not_of(ws);
+        if (a == std::string::npos)
+            return std::string();
+        return s.substr(a, s.find_last_not_of(ws) - a + 1);
+    }
+
+    bool IniEquals(const std::string& a, const char* b) {
+        size_t i = 0;
+        for (; i < a.size() && b[i]; ++i) {
+            if (Lower(a[i]) != Lower(b[i]))
                 return false;
         }
-        return true;
+        return i == a.size() && b[i] == '\0';
     }
 
     bool IniParseBool(const std::string& s, bool& out) {
-        if (IniEquals(s, "true") || IniEquals(s, "1") || IniEquals(s, "yes")) { out = true;  return true; }
-        if (IniEquals(s, "false") || IniEquals(s, "0") || IniEquals(s, "no")) { out = false; return true; }
-        return false;
-    }
-
-    void IniSection::Set(const std::string& key, const std::string& value) {
-        for (size_t i = 0; i < m_values.size(); ++i) {
-            if (IniEquals(m_values[i].first, key)) {
-                m_values[i].second = value;
-                return;
-            }
+        if (IniEquals(s, "true") || IniEquals(s, "1") || IniEquals(s, "yes")) {
+            out = true;
+            return true;
         }
-        m_values.push_back(std::make_pair(key, value));
-    }
-
-    bool IniSection::Has(const std::string& key) const {
-        for (size_t i = 0; i < m_values.size(); ++i)
-            if (IniEquals(m_values[i].first, key))
-                return true;
+        if (IniEquals(s, "false") || IniEquals(s, "0") || IniEquals(s, "no")) {
+            out = false;
+            return true;
+        }
         return false;
     }
 
-    std::string IniSection::GetString(const std::string& key, const std::string& def) const {
-        for (size_t i = 0; i < m_values.size(); ++i)
-            if (IniEquals(m_values[i].first, key))
-                return m_values[i].second;
-        return def;
-    }
-
-    bool IniFile::Load(const std::string& path) {
-        HANDLE h = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE)
-            return false;
+    bool LoadIni(const std::wstring& path, std::vector<IniSection>& sections) {
+        sections.clear();
 
         std::string data;
-        char buf[4096];
-        DWORD read = 0;
-        while (ReadFile(h, buf, sizeof(buf), &read, nullptr) && read > 0)
-            data.append(buf, read);
-        CloseHandle(h);
+        if (!ReadWholeFile(path, data))
+            return false;
 
-        m_sections.clear();
-        int currentIndex = -1;
+        // A UTF-8 BOM would hide the first section header.
+        if (data.compare(0, 3, "\xEF\xBB\xBF") == 0)
+            data.erase(0, 3);
+
+        IniSection* current = nullptr;   // keys before the first section are ignored
 
         size_t pos = 0;
         while (pos < data.size()) {
-            size_t nl = data.find('\n', pos);
-            size_t len = (nl == std::string::npos ? data.size() : nl) - pos;
-            std::string t = IniTrim(data.substr(pos, len));
+            size_t end = data.find('\n', pos);
+            if (end == std::string::npos)
+                end = data.size();
 
-            if (t.empty() || t[0] == ';' || t[0] == '#') {
-                if (nl == std::string::npos) break;
-                pos = nl + 1;
+            const std::string line = IniTrim(data.substr(pos, end - pos));
+            pos = end + 1;
+
+            if (line.empty() || line[0] == ';' || line[0] == '#')
+                continue;
+
+            if (line[0] == '[') {
+                const size_t close = line.find(']');
+                if (close != std::string::npos) {
+                    sections.emplace_back();
+                    sections.back().name = IniTrim(line.substr(1, close - 1));
+                    current = &sections.back();
+                }
                 continue;
             }
 
-            if (t[0] == '[') {
-                size_t end = t.find(']');
-                if (end != std::string::npos) {  // ignore a line with no closing bracket
-                    IniSection sec;
-                    sec.name = IniTrim(t.substr(1, end - 1));
-                    m_sections.push_back(sec);
-                    currentIndex = (int)m_sections.size() - 1;
-                }
+            const size_t eq = line.find('=');
+            if (current && eq != std::string::npos) {
+                const std::string key = IniTrim(line.substr(0, eq));
+                if (!key.empty())
+                    SetValue(*current, key, IniTrim(StripInlineComment(line.substr(eq + 1))));
             }
-            else {
-                size_t eq = t.find('=');
-                if (eq != std::string::npos && currentIndex >= 0) {  // skip keys before any section
-                    std::string key = IniTrim(t.substr(0, eq));
-                    std::string value = IniTrim(t.substr(eq + 1));
-                    if (!key.empty())
-                        m_sections[currentIndex].Set(key, value);
-                }
-            }
-
-            if (nl == std::string::npos) break;
-            pos = nl + 1;
         }
         return true;
     }

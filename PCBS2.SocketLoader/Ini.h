@@ -1,37 +1,24 @@
 #pragma once
 
 #include <string>
-#include <vector>
 #include <utility>
+#include <vector>
 
 namespace SocketLoader {
 
-    class IniSection {
-    public:
+    struct IniSection {
         std::string name;
+        std::vector<std::pair<std::string, std::string>> values;   // file order, duplicate keys: last wins
 
-        void Set(const std::string& key, const std::string& value);
-        bool Has(const std::string& key) const;
-        std::string GetString(const std::string& key, const std::string& def = "") const;
-
-        const std::vector<std::pair<std::string, std::string>>& Values() const { return m_values; }
-
-    private:
-        std::vector<std::pair<std::string, std::string>> m_values;
+        // Empty string if the key is missing.
+        std::string Get(const char* key) const;
     };
 
-    class IniFile {
-    public:
-        bool Load(const std::string& path);
-
-        const std::vector<IniSection>& Sections() const { return m_sections; }
-
-    private:
-        std::vector<IniSection> m_sections;
-    };
+    // Minimal INI reader: [sections], key=value, ';' and '#' comments, optional UTF-8 BOM.
+    bool LoadIni(const std::wstring& path, std::vector<IniSection>& sections);
 
     std::string IniTrim(const std::string& s);
-    bool IniEquals(const std::string& a, const std::string& b);  // case-insensitive
-    bool IniParseBool(const std::string& s, bool& out);  // true/false/1/0/yes/no
+    bool IniEquals(const std::string& a, const char* b);   // ASCII case-insensitive
+    bool IniParseBool(const std::string& s, bool& out);     // true/false, 1/0, yes/no
 
 }

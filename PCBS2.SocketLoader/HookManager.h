@@ -10,10 +10,6 @@ namespace SocketLoader {
 
 		bool Create(void* target, void* detour, void** original, const char* name, Logger& log);
 
-		bool Enable(void* target, const char* name, Logger& log);
-
-		void Shutdown(Logger& log);
-
 	}
 
 }

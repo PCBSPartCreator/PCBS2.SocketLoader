@@ -2,149 +2,73 @@
 #include "Log.h"
 
 #include <string>
-#include <cstdint>
 
 namespace SocketLoader {
 
     namespace {
 
-        const char* kFilterNamespace = "PCBS2.UI.Filters";
-        const char* kFilterClass = "FilterHolder";
-        const char* kSocketsField = "motherboardSockets";
+        const uintptr_t kMaxLogged = 64;
 
-        // il2cpp System.String (x64): length at 0x10, utf-16 chars at 0x14
-        std::string ReadString(void* strObj) {
-            if (!strObj)
-                return "(null)";
-
-            const int32_t len =
-                Il2CppLayout::StringLength(strObj);
-
-            if (len < 0 || len > 512)
-                return "(bad len)";
-
-            const uint16_t* chars =
-                Il2CppLayout::StringChars(strObj);
-
-            if (!chars)
-                return "(bad data)";
-
-            std::string out;
-            for (int i = 0; i < len; ++i) {
-                uint16_t c = chars[i];
-                out += (c >= 32 && c < 127) ? (char)c : '?';
-            }
-            return out;
-        }
-
-        void LogSocketName(const Il2CppApi& api, void* namesField, int index, Logger& log) {
-            if (!namesField)
-                return;
-            void* arr = nullptr;
-            api.field_static_get_value(namesField, &arr);
-            if (!arr) {
-                log.Info("FilterProbe: s_names is null");
-                return;
-            }
-            const uintptr_t len = api.array_length(arr);
-            std::string name = "(out of range)";
-
-            if (!Il2CppLayout::ArrayLayoutMatches(arr, len)) {
-                log.Error(
-                    "FilterProbe: s_names uses an unexpected "
-                    "IL2CPP array layout");
-                return;
-            }
-
-            if (index >= 0 &&
-                static_cast<uintptr_t>(index) < len) {
-                void* const* data =
-                    Il2CppLayout::ArrayData<void*>(arr);
-
-                void* strObj =
-                    data[static_cast<uintptr_t>(index)];
-
-                name = ReadString(strObj);
-            }
-            log.Info("FilterProbe: s_names len=" + std::to_string(len) +
-                " [" + std::to_string(index) + "]=\"" + name + "\"");
+        // ASCII only; this is for the log, not for comparisons.
+        void AppendName(std::string& out, const void* str) {
+            const int32_t len = Il2CppLayout::StringLength(str);
+            const uint16_t* chars = len > 0 ? Il2CppLayout::StringChars(str) : nullptr;
+            for (int32_t i = 0; i < len && i < 64; ++i)
+                out += (chars[i] >= 32 && chars[i] < 127) ? static_cast<char>(chars[i]) : '?';
         }
 
     }
 
-    void FilterProbe::Poll(const Il2CppApi& api, const SocketTargetHandles& targets, Logger& log) {
+    void FilterProbe::Poll(const Il2CppApi& api, const SocketTargets& targets, Logger& log) {
         if (m_disabled)
             return;
 
-        if (!api.class_from_name || !api.class_get_field_from_name ||
-            !api.field_static_get_value || !api.array_length) {
-            log.Error("FilterProbe: required IL2CPP exports missing, disabled");
-            m_disabled = true;
-            return;
-        }
-        if (!targets.image) {
-            log.Error("FilterProbe: no assembly image, disabled");
-            m_disabled = true;
-            return;
-        }
-
-        if (!m_resolved) {
-            void* klass = api.class_from_name(targets.image, kFilterNamespace, kFilterClass);
-            if (!klass) {
-                log.Error(std::string("FilterProbe: class not found: ") + kFilterNamespace + "." + kFilterClass);
-                m_disabled = true;
-                return;
-            }
-            m_field = api.class_get_field_from_name(klass, kSocketsField);
+        if (!m_field) {
+            void* holder = api.class_from_name(targets.image, "PCBS2.UI.Filters", "FilterHolder");
+            m_field = holder ? api.class_get_field_from_name(holder, "motherboardSockets") : nullptr;
             if (!m_field) {
-                log.Error(std::string("FilterProbe: field not found: ") + kSocketsField);
+                log.Log("[-] FilterProbe: FilterHolder.motherboardSockets not found; disabled");
                 m_disabled = true;
                 return;
             }
-            log.Info(std::string("FilterProbe: resolved ") + kFilterClass + "." + kSocketsField +
-                ", waiting for filter to open");
-            m_resolved = true;
+            log.Log("[*] FilterProbe: watching FilterHolder.motherboardSockets");
         }
 
-        void* arr = nullptr;
-        api.field_static_get_value(m_field, &arr);
-        if (!arr)  // filter not built yet
+        void* array = api.GetStatic(m_field);
+        if (!array)
+            return;   // the shop has not built its filter yet
+
+        const uintptr_t length = api.array_length(array);
+        if (array == m_lastArray && length == m_lastLength)
             return;
 
-        const uintptr_t len = api.array_length(arr);
+        m_lastArray = array;
+        m_lastLength = length;
 
-        if (!Il2CppLayout::ArrayLayoutMatches(arr, len)) {
-            log.Error(
-                "FilterProbe: motherboardSockets uses an unexpected "
-                "IL2CPP array layout");
+        if (!Il2CppLayout::ArrayLayoutMatches(array, length)) {
+            log.Log("[-] FilterProbe: motherboardSockets uses an unexpected IL2CPP array layout; disabled");
             m_disabled = true;
             return;
         }
 
-        if (arr == m_lastArr && len == m_lastLen)
-            return;
+        SocketTables tables;
+        ReadSocketTables(api, targets, tables);
 
-        m_lastArr = arr;
-        m_lastLen = len;
-
+        const int* ids = Il2CppLayout::ArrayData<int>(array);
         std::string values;
-
-        const uintptr_t cap = len < 128 ? len : 128;
-        const int* const data =
-            Il2CppLayout::ArrayData<int>(arr);
-
-        for (uintptr_t i = 0; i < cap; ++i) {
-            const int v = data[i];
+        for (uintptr_t i = 0; i < length && i < kMaxLogged; ++i) {
             if (!values.empty())
                 values += ", ";
-            values += std::to_string(v);
+            values += std::to_string(ids[i]);
+            if (ids[i] >= 0 && static_cast<uintptr_t>(ids[i]) < tables.count) {
+                values += ' ';
+                AppendName(values, tables.names[ids[i]]);
+            }
         }
-        if (len > cap)
+        if (length > kMaxLogged)
             values += ", ...";
 
-        log.Info("FilterProbe: motherboardSockets len=" + std::to_string(len) + " values=[" + values + "]");
-
-        LogSocketName(api, targets.sNamesField, 100, log);
+        log.Logf("[*] FilterProbe: motherboardSockets (%zu) = %s", static_cast<size_t>(length), values.c_str());
     }
 
 }

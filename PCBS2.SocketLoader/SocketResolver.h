@@ -6,75 +6,48 @@ namespace SocketLoader {
 
     class Logger;
 
-    namespace SocketTargets {
-        static const char* kImageName = "Assembly-CSharp.dll";
-
-        static const char* kCpuSocketExtClass = "CpuSocketExt";
-        static const char* kSocketNamesField = "s_names"; // static string[]
-        static const char* kSocketUsedField = "s_used";   // static bool[]
-
-        static const char* kCpuPartClass = "PartDescCPU";
-        static const char* kMbPartClass = "PartDescMotherboard";
-        static const char* kSocketFieldOnPart = "m_socket";
-
-        static const char* kPartsDatabaseClass = "PartsDatabase";
-        static const char* kPartsDatabaseInstanceField = "s_instance";
-        static const char* kGetPartsMethod = "GetParts";
-
-        static const char* kPartDescClass = "PartDesc";
-        static const char* kPartTypeField = "m_type";
-
-        static const char* kCoolerPartClass = "PartDescCooler";
-        static const char* kCpuBlockPartClass = "PartDescCPUBlock";
-        static const char* kSocketRequirementClass = "SocketRequirement";
-        static const char* kSocketRequirementField = "m_socket";
-    }
-
-    struct SocketTargetHandles {
+    // Game classes and fields the addon works with, resolved once in XPL_Initialize.
+    struct SocketTargets {
         void* image = nullptr;
 
-        void* sNamesField = nullptr;
-        void* sUsedField = nullptr;
+        // CpuSocketExt: socket names and "in use" flags, indexed by socket id
+        void* cpuSocketExtClass = nullptr;
+        void* namesField = nullptr;
+        void* usedField = nullptr;
 
-        void* cpuPartClass = nullptr;
-        void* mbPartClass = nullptr;
+        // Parts with a single socket
+        void* cpuClass = nullptr;
+        void* mbClass = nullptr;
         int   cpuSocketOffset = -1;
         int   mbSocketOffset = -1;
 
-        void* partsDatabaseInstanceField = nullptr;
+        // Coolers and CPU blocks: SocketRequirement.m_socket is a List<CpuSocket>
+        void* partsDbInstanceField = nullptr;
         void* getPartsMethod = nullptr;
+        void* coolerClass = nullptr;
+        void* cpuBlockClass = nullptr;
+        void* requirementClass = nullptr;
+        int   partTypeOffset = -1;
+        int   coolerRequirementOffset = -1;
+        int   cpuBlockRequirementOffset = -1;
+        int   requirementListOffset = -1;
 
-        void* coolerPartClass = nullptr;
-        void* cpuBlockPartClass = nullptr;
-        void* socketRequirementClass = nullptr;
-
-        int partTypeOffset = -1;
-        int coolerSocketRequirementOffset = -1;
-        int cpuBlockSocketRequirementOffset = -1;
-        int socketRequirementListOffset = -1;
-
-        bool resolved = false;
-        bool coolerCompatibilityResolved = false;
+        bool tables = false;    // namesField + usedField
+        bool parts = false;     // CPU and motherboard socket fields
+        bool coolers = false;   // everything cooler related
     };
 
-    class SocketResolver {
-    public:
-        void LogPlannedTargets(Logger& log) const;
-
-        bool Resolve(const Il2CppApi& api, Logger& log, bool logSteps);
-
-        const SocketTargetHandles& Handles() const { return m_handles; }
-
-        bool IsResolved() const {
-            return m_handles.resolved;
-        }
-
-        bool IsCoolerCompatibilityResolved() const {
-            return m_handles.coolerCompatibilityResolved;
-        }
-
-    private:
-        SocketTargetHandles m_handles;
+    // Current s_names/s_used contents, read directly from the arrays.
+    struct SocketTables {
+        void* const* names = nullptr;
+        const uint8_t* used = nullptr;
+        uintptr_t      count = 0;
     };
+
+    // Fails only if the socket tables are missing; the rest is reported and
+    // disables the features that need it.
+    bool ResolveSocketTargets(const Il2CppApi& api, SocketTargets& out, Logger& log);
+
+    bool ReadSocketTables(const Il2CppApi& api, const SocketTargets& targets, SocketTables& out);
 
 }
